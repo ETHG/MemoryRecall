@@ -286,12 +286,13 @@ def levenshtein(a, b):
     return prev_row[lb]
 
 def score_response(expected_list, response_text, exact_match_only=False,
-                   similarity_threshold=SIMILARITY_THRESHOLD,
-                   max_edit_distance=MAX_EDIT_DISTANCE):
+                   similarity_threshold=0.85,  # Increased threshold
+                   max_edit_distance=1):        # Decreased distance
     """
-    If exact_match_only True: only accept exact normalized token matches (consuming duplicates).
-    If False: allow fuzzy matching using Levenshtein similarity or absolute edit distance.
-    Returns detailed result dict.
+    Scores the participant's recall response against the expected word list.
+    If exact_match_only is True, only exact normalized matches are accepted.
+    Otherwise, fuzzy matching uses both similarity and edit distance thresholds.
+    Returns a dictionary with scoring details.
     """
     expected_norm = [normalize_token(w) for w in expected_list if w.strip() != ""]
     expected_counter = Counter(expected_norm)  # token -> remaining count
@@ -307,7 +308,7 @@ def score_response(expected_list, response_text, exact_match_only=False,
             continue
 
         if exact_match_only:
-            # only accept if exact normalized token matches an expected token with remaining count
+            # Only accept exact normalized token matches (consuming duplicates)
             if expected_counter.get(r_norm, 0) > 0:
                 matches.append((response_raw, r_norm, r_norm, 0, 1.0))
                 expected_counter[r_norm] -= 1
@@ -316,7 +317,7 @@ def score_response(expected_list, response_text, exact_match_only=False,
             else:
                 extras.append(response_raw)
         else:
-            # fuzzy matching: find best remaining expected token by similarity
+            # Fuzzy matching: find best remaining expected token by similarity and edit distance
             best_match = None
             best_sim = -1.0
             best_dist = None
@@ -328,18 +329,22 @@ def score_response(expected_list, response_text, exact_match_only=False,
                 dist = levenshtein(r_norm, expected_token)
                 max_len = max(len(r_norm), len(expected_token))
                 sim = 1.0 - (dist / max_len) if max_len > 0 else 1.0
-                if sim > best_sim or (sim == best_sim and (best_dist is None or dist < best_dist)):
+
+                # Prioritize exact matches
+                if r_norm == expected_token:
+                    best_match = (response_raw, r_norm, expected_token, dist, sim)
+                    best_expected_token = expected_token
+                    break
+
+                # Update best fuzzy match if it meets both thresholds
+                if sim > best_sim and dist <= max_edit_distance and sim >= similarity_threshold:
                     best_sim = sim
                     best_dist = dist
                     best_expected_token = expected_token
+                    best_match = (response_raw, r_norm, expected_token, dist, sim)
 
-            accepted = False
-            if best_expected_token is not None:
-                if best_sim >= similarity_threshold or (best_dist is not None and best_dist <= max_edit_distance):
-                    accepted = True
-
-            if accepted:
-                matches.append((response_raw, r_norm, best_expected_token, best_dist, round(best_sim, 3)))
+            if best_match:
+                matches.append(best_match)
                 expected_counter[best_expected_token] -= 1
                 if expected_counter[best_expected_token] <= 0:
                     del expected_counter[best_expected_token]
@@ -358,6 +363,7 @@ def score_response(expected_list, response_text, exact_match_only=False,
         "extra": extras
     }
     return result
+
 
 def get_recall_response():
     """
