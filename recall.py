@@ -40,7 +40,7 @@ WORD_TIME_BASELINE = 1.5
 WORD_TIME_FAST = 0.75
 PAUSE_AFTER_LIST = 10
 RECALL_TIME = 60
-SUBMIT_DISABLE_TIME = 35  # Submit disabled for first 35 seconds
+SUBMIT_DISABLE_TIME = 25  # Submit disabled for first 35 seconds
 
 # Scoring tolerance settings (tweak as needed)
 SIMILARITY_THRESHOLD = 0.80  # normalized similarity >= this is considered a match
