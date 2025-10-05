@@ -632,7 +632,7 @@ def run_trial(task_name, word_list, exact_match_only):
     Returns: (recall_text, list_start_ts, list_end_ts, recall_start_ts, recall_end_ts)
     """
     if task_name == "Baseline":
-        show_instruction("Listen carefully to the words.\nThey will be presented at a rate of one word every 1.5 seconds.", INSTRUCTION_TIME)
+        show_instruction("Carefully read the words.\nThey will be presented at a rate of one word every 1.5 seconds.", INSTRUCTION_TIME)
         list_start, list_end = present_words(word_list, WORD_TIME_BASELINE)
         recall_text, recall_start, recall_end = get_recall_response()
         return recall_text, list_start, list_end, recall_start, recall_end
