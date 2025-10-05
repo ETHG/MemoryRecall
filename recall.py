@@ -19,19 +19,28 @@ FONT = pygame.font.SysFont("arial", 28)
 SMALL_FONT = pygame.font.SysFont("arial", 22)
 CLOCK = pygame.time.Clock()
 
-# Word lists (15 words each) - you can customize these
+# Word lists (15 words each) - provided by user
 word_lists = [
-    ["apple", "table", "river", "cloud", "mountain", "window", "garden", "pencil", "flower", "chair", "book", "phone", "light", "door", "car"],
-    ["dog", "cat", "bird", "fish", "horse", "cow", "sheep", "lion", "tiger", "bear", "wolf", "fox", "rabbit", "deer", "monkey"],
-    ["red", "blue", "green", "yellow", "purple", "orange", "black", "white", "pink", "brown", "gray", "gold", "silver", "bronze", "cyan"],
-    ["run", "jump", "swim", "fly", "dance", "sing", "write", "read", "cook", "drive", "walk", "climb", "throw", "catch", "laugh"],
-    ["happy", "sad", "angry", "calm", "bright", "dark", "loud", "quiet", "fast", "slow", "hot", "cold", "soft", "hard", "sweet"],
-    # Additional lists
-    ["ocean", "forest", "desert", "valley", "island", "canyon", "glacier", "volcano", "waterfall", "meadow", "tundra", "savanna", "reef", "marsh", "plateau"],
-    ["piano", "guitar", "violin", "drum", "flute", "trumpet", "saxophone", "cello", "harp", "clarinet", "banjo", "ukulele", "accordion", "trombone", "xylophone"],
-    ["doctor", "teacher", "engineer", "artist", "chef", "nurse", "lawyer", "pilot", "scientist", "musician", "writer", "actor", "athlete", "designer", "manager"],
-    ["spring", "summer", "autumn", "winter", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november"],
-    ["pizza", "hamburger", "sandwich", "spaghetti", "sushi", "taco", "burrito", "salad", "soup", "steak", "chicken", "fish", "rice", "bread", "potato"]
+    ['apple', 'quick', 'heart', 'storm', 'chair', 'light', 'grape', 'sleep', 'beach', 'piano', 'wagon', 'flame', 'brush', 'clock', 'dance'],
+    ['river', 'music', 'stone', 'green', 'happy', 'cloud', 'bread', 'shine', 'world', 'peace', 'train', 'house', 'sugar', 'voice', 'ocean'],
+    ['smile', 'grass', 'night', 'lemon', 'spark', 'frost', 'dream', 'coast', 'table', 'berry', 'sound', 'metal', 'horse', 'plant', 'magic'],
+    ['storm', 'flash', 'candy', 'pilot', 'frame', 'guest', 'alarm', 'scale', 'knife', 'blank', 'score', 'flame', 'wheel', 'grain', 'beast'],
+    ['torch', 'fence', 'crane', 'drain', 'flute', 'globe', 'honey', 'ivory', 'jelly', 'kayak', 'laser', 'mango', 'nurse', 'olive', 'panda'],
+    ['quilt', 'rifle', 'scoop', 'tiger', 'uncle', 'virus', 'whale', 'yacht', 'zebra', 'actor', 'beach', 'cabin', 'daisy', 'eagle', 'fable'],
+    ['grape', 'hatch', 'image', 'joker', 'knife', 'lemon', 'mouse', 'night', 'olive', 'piano', 'queen', 'river', 'snake', 'tiger', 'uncle'],
+    ['virus', 'wagon', 'xenon', 'yacht', 'zebra', 'apple', 'beast', 'candy', 'dance', 'eagle', 'flame', 'grain', 'horse', 'ivory', 'jelly'],
+    ['kayak', 'laser', 'magic', 'nurse', 'olive', 'panda', 'quilt', 'rifle', 'snake', 'torch', 'uncle', 'virus', 'wagon', 'xenon', 'yacht'],
+    ['zebra', 'actor', 'beach', 'cabin', 'daisy', 'eagle', 'fable', 'grape', 'hatch', 'image', 'joker', 'knife', 'lemon', 'mouse', 'night'],
+    ['olive', 'piano', 'queen', 'river', 'snake', 'tiger', 'uncle', 'virus', 'wagon', 'xenon', 'yacht', 'zebra', 'apple', 'beast', 'candy'],
+    ['dance', 'eagle', 'flame', 'grain', 'horse', 'ivory', 'jelly', 'kayak', 'laser', 'magic', 'nurse', 'olive', 'panda', 'quilt', 'rifle'],
+    ['snake', 'torch', 'uncle', 'virus', 'wagon', 'xenon', 'yacht', 'zebra', 'actor', 'beach', 'cabin', 'daisy', 'eagle', 'fable', 'grape'],
+    ['hatch', 'image', 'joker', 'knife', 'lemon', 'mouse', 'night', 'olive', 'piano', 'queen', 'river', 'snake', 'tiger', 'uncle', 'virus'],
+    ['wagon', 'xenon', 'yacht', 'zebra', 'apple', 'beast', 'candy', 'dance', 'eagle', 'flame', 'grain', 'horse', 'ivory', 'jelly', 'kayak'],
+    ['laser', 'magic', 'nurse', 'olive', 'panda', 'quilt', 'rifle', 'snake', 'torch', 'uncle', 'virus', 'wagon', 'xenon', 'yacht', 'zebra'],
+    ['actor', 'beach', 'cabin', 'daisy', 'eagle', 'fable', 'grape', 'hatch', 'image', 'joker', 'knife', 'lemon', 'mouse', 'night', 'olive'],
+    ['piano', 'queen', 'river', 'snake', 'tiger', 'uncle', 'virus', 'wagon', 'xenon', 'yacht', 'zebra', 'apple', 'beast', 'candy', 'dance'],
+    ['eagle', 'flame', 'grain', 'horse', 'ivory', 'jelly', 'kayak', 'laser', 'magic', 'nurse', 'olive', 'panda', 'quilt', 'rifle', 'snake'],
+    ['torch', 'uncle', 'virus', 'wagon', 'xenon', 'yacht', 'zebra', 'actor', 'beach', 'cabin', 'daisy', 'eagle', 'fable', 'grape', 'hatch']
 ]
 
 # Tasks
@@ -683,9 +692,12 @@ def main():
         trial_order = ["Baseline"] + other_tasks
         all_trials.extend(trial_order)
 
-    # Use word lists cycling through
-    word_list_index = 0
-
+    # Prepare a random non-repeating assignment of word lists to trials
+    if len(all_trials) > len(word_lists):
+        raise RuntimeError(f"Not enough unique word lists ({len(word_lists)}) for {len(all_trials)} trials.")
+    shuffled_indices = list(range(len(word_lists)))
+    random.shuffle(shuffled_indices)
+    # We'll pop one index per trial to ensure no repeats
     results = []
 
     for i, task in enumerate(all_trials):
@@ -738,3 +750,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
