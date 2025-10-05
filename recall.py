@@ -5,6 +5,7 @@ import sys
 import re
 import csv
 from collections import Counter
+from datetime import datetime
 
 pygame.init()
 
@@ -47,6 +48,10 @@ MAX_EDIT_DISTANCE = 2        # OR absolute Levenshtein distance <= this will mat
 # Colors
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
+
+# Helper: format timestamp to ISO or empty string
+def fmt_ts(ts):
+    return datetime.fromtimestamp(ts).isoformat() if ts else ""
 
 # Helper: draw centered text; optionally show "(Press any key to continue)" at bottom
 def draw_text_center(text, font, y_offset=0, show_continue=False):
@@ -178,6 +183,10 @@ def show_instruction(text, duration):
         CLOCK.tick(30)
 
 def present_words(words, word_time):
+    """
+    Presents words (full-screen) and returns (start_ts, end_ts)
+    """
+    list_start = time.time()
     screen.fill(WHITE)
     pygame.display.flip()
     for word in words:
@@ -193,6 +202,8 @@ def present_words(words, word_time):
                     pygame.quit()
                     sys.exit()
             CLOCK.tick(30)
+    list_end = time.time()
+    return list_start, list_end
 
 def pause_blank(duration):
     """
@@ -211,7 +222,6 @@ def pause_blank(duration):
             # ignore keypresses during pause
 
         screen.fill(WHITE)
-        # Optionally show small message and the countdown
         msg = "Pause - please wait"
         r = FONT.render(msg, True, BLACK)
         rect = r.get_rect(center=(WIDTH // 2, HEIGHT // 2 - 30))
@@ -226,7 +236,7 @@ def pause_blank(duration):
         CLOCK.tick(30)
 
         if elapsed >= duration:
-            return
+            return time.time()
 
 def wrap_text(text, font, max_width):
     words = text.split(' ')
@@ -352,10 +362,11 @@ def get_recall_response():
     """
     Collect typed recall for RECALL_TIME seconds.
     Enter/Submit disabled until time up. After time elapses, show intermediate screen (Enter),
-    then return typed string.
+    then return typed string plus recall start/end timestamps.
     """
     input_text = ""
-    start_time = time.time()
+    recall_start = time.time()
+    start_time = recall_start
     submit_rect = pygame.Rect(WIDTH // 2 - 60, HEIGHT - 80, 120, 50)
     done = False
 
@@ -432,6 +443,8 @@ def get_recall_response():
         pygame.display.flip()
         CLOCK.tick(30)
 
+    recall_end = time.time()
+
     # Intermediate screen: Enter to show experimenter review
     intermediate_msg = "Recall time finished. Press Enter to show the experimenter-only review."
     draw_text_center(intermediate_msg, FONT)
@@ -442,7 +455,7 @@ def get_recall_response():
                 sys.exit()
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_RETURN:
-                    return input_text.strip()
+                    return input_text.strip(), recall_start, recall_end
         CLOCK.tick(30)
 
 def show_recall_results(recall_text, expected_list, exact_match_only=False):
@@ -451,6 +464,7 @@ def show_recall_results(recall_text, expected_list, exact_match_only=False):
       - Show participant's typed response
       - Show scoring summary computed by score_response (with duplicates & fuzzy matching)
       - Press Enter to hide response, then Enter again to continue
+    Returns the computed score dict (so main() can log timestamps too)
     """
     sc = score_response(expected_list, recall_text, exact_match_only=exact_match_only,
                         similarity_threshold=SIMILARITY_THRESHOLD, max_edit_distance=MAX_EDIT_DISTANCE)
@@ -543,33 +557,38 @@ def break_time():
     wait_for_key()
 
 def run_trial(task_name, word_list, exact_match_only):
+    """
+    Returns: (recall_text, list_start_ts, list_end_ts, recall_start_ts, recall_end_ts)
+    """
     if task_name == "Baseline":
         show_instruction("Listen carefully to the words.\nThey will be presented at a rate of one word every 1.5 seconds.", INSTRUCTION_TIME)
-        present_words(word_list, WORD_TIME_BASELINE)
-        recall = get_recall_response()
-        return recall
+        list_start, list_end = present_words(word_list, WORD_TIME_BASELINE)
+        recall_text, recall_start, recall_end = get_recall_response()
+        return recall_text, list_start, list_end, recall_start, recall_end
 
     elif task_name == "Presentation Rate":
         show_instruction("Now, the words will be presented faster, one every 0.75 seconds.\nTry to remember as many as you can.", INSTRUCTION_TIME)
-        present_words(word_list, WORD_TIME_FAST)
-        recall = get_recall_response()
-        return recall
+        list_start, list_end = present_words(word_list, WORD_TIME_FAST)
+        recall_text, recall_start, recall_end = get_recall_response()
+        return recall_text, list_start, list_end, recall_start, recall_end
 
     elif task_name == "Working Memory":
         show_instruction("This time, after the list is presented, you will do a short task before recalling the words.", INSTRUCTION_TIME)
-        present_words(word_list, WORD_TIME_FAST)
+        list_start, list_end = present_words(word_list, WORD_TIME_FAST)
         # common working-memory distractor: count backward by 3s for 15 seconds
         show_instruction("Please count backward aloud from 100 by 3s for 15 seconds.", 15)
-        recall = get_recall_response()
-        return recall
+        recall_text, recall_start, recall_end = get_recall_response()
+        return recall_text, list_start, list_end, recall_start, recall_end
 
     elif task_name == "Pause":
         show_instruction("This time, after the list ends, there will be a 10 second pause before you recall the words.", PAUSE_INSTRUCTION_TIME)
         show_instruction("Listen carefully to the words.\nThey will be presented at a rate of one word every 1.5 seconds.", INSTRUCTION_TIME)
-        present_words(word_list, WORD_TIME_BASELINE)
-        pause_blank(PAUSE_AFTER_LIST)
-        recall = get_recall_response()
-        return recall
+        list_start, list_end = present_words(word_list, WORD_TIME_BASELINE)
+        pause_end_ts = pause_blank(PAUSE_AFTER_LIST)  # pause_blank returns timestamp when pause ended
+        # recall begins immediately after pause; get_recall_response will set its own recall_start
+        recall_text, recall_start, recall_end = get_recall_response()
+        # Optionally you could record pause_end_ts too, but list_end -> pause_end_ts -> recall_start are sequential
+        return recall_text, list_start, list_end, recall_start, recall_end
 
 def save_results_txt(results, participant_name):
     with open("free_recall_results.txt", "w", encoding="utf-8") as f:
@@ -577,6 +596,13 @@ def save_results_txt(results, participant_name):
         for r in results:
             f.write(f"Trial {r['trial']} - Task: {r['task']}\n")
             f.write(f"Word List: {', '.join(r['word_list'])}\n")
+            f.write(f"Trial start: {fmt_ts(r.get('trial_start'))}\n")
+            f.write(f"List start: {fmt_ts(r.get('list_start'))}\n")
+            f.write(f"List end:   {fmt_ts(r.get('list_end'))}\n")
+            f.write(f"Recall start: {fmt_ts(r.get('recall_start'))}\n")
+            f.write(f"Recall end:   {fmt_ts(r.get('recall_end'))}\n")
+            f.write(f"Reviewer shown: {fmt_ts(r.get('reviewer_shown'))}\n")
+            f.write(f"Reviewer done:  {fmt_ts(r.get('reviewer_done'))}\n")
             f.write(f"Recall Response: {r['recall']}\n")
             sc = r.get("score")
             if sc:
@@ -589,12 +615,15 @@ def save_results_txt(results, participant_name):
             f.write("\n")
 
 def save_results_csv(results, participant_name):
-    # columns: participant,trial,task,word_list,recall_text,num_expected,num_correct,matches,missed,extra
+    # columns: participant,trial,task,word_list,recall_text,num_expected,num_correct,matches,missed,extra,trial_start,list_start,list_end,recall_start,recall_end,reviewer_shown,reviewer_done
     with open("free_recall_results.csv", "w", newline='', encoding="utf-8") as csvfile:
-        writer = csv.DictWriter(csvfile, fieldnames=[
+        fieldnames = [
             "participant", "trial", "task", "word_list", "recall_text",
-            "num_expected", "num_correct", "matches", "missed", "extra"
-        ])
+            "num_expected", "num_correct", "matches", "missed", "extra",
+            "trial_start", "list_start", "list_end", "recall_start", "recall_end",
+            "reviewer_shown", "reviewer_done"
+        ]
+        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
         writer.writeheader()
         for r in results:
             sc = r.get("score", {})
@@ -612,7 +641,14 @@ def save_results_csv(results, participant_name):
                 "num_correct": sc.get("num_correct", 0),
                 "matches": matches_str,
                 "missed": missed_str,
-                "extra": extra_str
+                "extra": extra_str,
+                "trial_start": fmt_ts(r.get("trial_start")),
+                "list_start": fmt_ts(r.get("list_start")),
+                "list_end": fmt_ts(r.get("list_end")),
+                "recall_start": fmt_ts(r.get("recall_start")),
+                "recall_end": fmt_ts(r.get("recall_end")),
+                "reviewer_shown": fmt_ts(r.get("reviewer_shown")),
+                "reviewer_done": fmt_ts(r.get("reviewer_done"))
             })
 
 def main():
@@ -643,21 +679,33 @@ def main():
         trial_text = f"Trial {i + 1} of {len(all_trials)}\nTask: {task}\nParticipant: {participant_name}"
         draw_text_center(trial_text, FONT, show_continue=True)
         wait_for_key()  # experimenter presses a key to start the trial
+        trial_start_ts = time.time()
 
         # Select word list
         word_list = word_lists[word_list_index % len(word_lists)]
         word_list_index += 1
 
-        recall_response = run_trial(task, word_list, exact_match_only)
+        # Run the trial and capture timestamps returned
+        recall_text, list_start_ts, list_end_ts, recall_start_ts, recall_end_ts = run_trial(task, word_list, exact_match_only)
+
         # Show recall results to experimenter (not participant), including scoring
-        sc = show_recall_results(recall_response, word_list, exact_match_only=exact_match_only)
+        reviewer_shown_ts = time.time()
+        sc = show_recall_results(recall_text, word_list, exact_match_only=exact_match_only)
+        reviewer_done_ts = time.time()
 
         results.append({
             "trial": i + 1,
             "task": task,
             "word_list": word_list,
-            "recall": recall_response,
-            "score": sc
+            "recall": recall_text,
+            "score": sc,
+            "trial_start": trial_start_ts,
+            "list_start": list_start_ts,
+            "list_end": list_end_ts,
+            "recall_start": recall_start_ts,
+            "recall_end": recall_end_ts,
+            "reviewer_shown": reviewer_shown_ts,
+            "reviewer_done": reviewer_done_ts
         })
 
     # End of experiment
