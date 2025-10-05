@@ -2,11 +2,15 @@ import pygame
 import random
 import time
 import sys
+import re
+from collections import Counter
 
 pygame.init()
 
 # Screen setup
-screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+infoObject = pygame.display.Info()
+WIDTH, HEIGHT = infoObject.current_w, infoObject.current_h
+screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN)
 pygame.display.set_caption("Free Recall Experiment")
 
 FONT = pygame.font.SysFont("arial", 28)
@@ -34,12 +38,15 @@ WORD_TIME_BASELINE = 1.5
 WORD_TIME_FAST = 0.75
 PAUSE_AFTER_LIST = 10
 RECALL_TIME = 60
-BREAK_TIME_MIN = 60  # 1 minute minimum break
-BREAK_TIME_MAX = 120 # 2 minutes max break
+
+# Scoring tolerance settings (tweak as needed)
+SIMILARITY_THRESHOLD = 0.80  # normalized similarity >= this is considered a match
+MAX_EDIT_DISTANCE = 2        # OR absolute Levenshtein distance <= this will match
 
 # Colors
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
+
 
 def draw_text_center(text, font, y_offset=0):
     screen.fill(WHITE)
@@ -52,6 +59,7 @@ def draw_text_center(text, font, y_offset=0):
         screen.blit(rendered, rect)
     pygame.display.flip()
 
+
 def wait_for_key():
     while True:
         for event in pygame.event.get():
@@ -60,6 +68,37 @@ def wait_for_key():
                 sys.exit()
             if event.type == pygame.KEYDOWN:
                 return
+
+
+def get_user_name():
+    input_text = ""
+    prompt = "Please enter participant's name or alias and press Enter:"
+    while True:
+        screen.fill(WHITE)
+        # Draw prompt
+        rendered_prompt = FONT.render(prompt, True, BLACK)
+        screen.blit(rendered_prompt, (20, HEIGHT // 3))
+
+        # Draw input text
+        rendered_input = FONT.render(input_text, True, BLACK)
+        screen.blit(rendered_input, (20, HEIGHT // 3 + 50))
+
+        pygame.display.flip()
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_RETURN and input_text.strip() != "":
+                    return input_text.strip()
+                elif event.key == pygame.K_BACKSPACE:
+                    input_text = input_text[:-1]
+                else:
+                    if len(event.unicode) == 1 and event.unicode.isprintable():
+                        input_text += event.unicode
+        CLOCK.tick(30)
+
 
 def show_intro():
     intro_text = ("Thank you for participating.\n\n"
@@ -77,6 +116,7 @@ def show_intro():
                 return
         CLOCK.tick(30)
 
+
 def show_instruction(text, duration):
     draw_text_center(text, FONT)
     start_time = time.time()
@@ -88,6 +128,7 @@ def show_instruction(text, duration):
             if event.type == pygame.KEYDOWN:
                 return
         CLOCK.tick(30)
+
 
 def present_words(words, word_time):
     screen.fill(WHITE)
@@ -106,6 +147,7 @@ def present_words(words, word_time):
                     sys.exit()
             CLOCK.tick(30)
 
+
 def pause_blank(duration):
     screen.fill(WHITE)
     pygame.display.flip()
@@ -117,52 +159,6 @@ def pause_blank(duration):
                 sys.exit()
         CLOCK.tick(30)
 
-def get_recall_response():
-    input_text = ""
-    start_time = time.time()
-    while True:
-        elapsed = time.time() - start_time
-        if elapsed > RECALL_TIME:
-            break
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                pygame.quit()
-                sys.exit()
-            elif event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_RETURN:
-                    return input_text.strip()
-                elif event.key == pygame.K_BACKSPACE:
-                    input_text = input_text[:-1]
-                else:
-                    if len(event.unicode) == 1 and event.unicode.isprintable():
-                        input_text += event.unicode
-        # Draw input box
-        screen.fill(WHITE)
-        prompt = "Now, please write down all the words you remember in any order. You have 60 seconds.\n(Press Enter to submit early)"
-        lines = prompt.split('\n')
-        y = HEIGHT // 6
-        for line in lines:
-            rendered = FONT.render(line, True, BLACK)
-            rect = rendered.get_rect(center=(WIDTH // 2, y))
-            screen.blit(rendered, rect)
-            y += FONT.get_height() + 5
-
-        # Draw typed text (wrap if needed)
-        wrapped_text = wrap_text(input_text, FONT, WIDTH - 40)
-        y = HEIGHT // 3
-        for line in wrapped_text:
-            rendered = FONT.render(line, True, BLACK)
-            screen.blit(rendered, (20, y))
-            y += FONT.get_height() + 5
-
-        # Draw timer
-        timer_text = f"Time left: {int(RECALL_TIME - elapsed)} seconds"
-        timer_render = SMALL_FONT.render(timer_text, True, BLACK)
-        screen.blit(timer_render, (WIDTH - 220, HEIGHT - 40))
-
-        pygame.display.flip()
-        CLOCK.tick(30)
-    return input_text.strip()
 
 def wrap_text(text, font, max_width):
     words = text.split(' ')
@@ -178,10 +174,306 @@ def wrap_text(text, font, max_width):
     lines.append(current_line)
     return lines
 
+
+# Normalizes a token: lowercase, remove punctuation (keeps letters and digits)
+def normalize_token(tok):
+    tok = tok.lower()
+    tok = re.sub(r'[^\w]', '', tok)
+    return tok
+
+
+# Split response into tokens by commas and whitespace, normalize, drop empties
+def tokenize_response(resp_text):
+    tokens = re.split(r'[,\s]+', resp_text)
+    tokens = [normalize_token(t) for t in tokens if t.strip() != ""]
+    return tokens
+
+
+# Levenshtein distance
+def levenshtein(a, b):
+    a = a or ""
+    b = b or ""
+    la, lb = len(a), len(b)
+    if la == 0:
+        return lb
+    if lb == 0:
+        return la
+    # initialize matrix
+    prev_row = list(range(lb + 1))
+    for i, ca in enumerate(a, start=1):
+        cur_row = [i] + [0] * lb
+        for j, cb in enumerate(b, start=1):
+            insert_cost = prev_row[j] + 1
+            delete_cost = cur_row[j - 1] + 1
+            replace_cost = prev_row[j - 1] + (0 if ca == cb else 1)
+            cur_row[j] = min(insert_cost, delete_cost, replace_cost)
+        prev_row = cur_row
+    return prev_row[lb]
+
+
+# Score response against expected word list with duplicates & fuzzy matching
+def score_response(expected_list, response_text,
+                   similarity_threshold=SIMILARITY_THRESHOLD,
+                   max_edit_distance=MAX_EDIT_DISTANCE):
+    # Normalize expected and build counter to allow duplicates counting
+    expected_norm = [normalize_token(w) for w in expected_list if w.strip() != ""]
+    expected_counter = Counter(expected_norm)  # token -> remaining count
+
+    response_tokens_raw = re.split(r'[,\s]+', response_text)
+    # Keep both raw and normalized for reporting
+    response_tokens = [(rt.strip(), normalize_token(rt)) for rt in response_tokens_raw if rt.strip() != ""]
+
+    matches = []     # (response_raw, response_norm, matched_expected, edit_distance, similarity)
+    extras = []      # response_raw tokens that didn't match
+    # For each response token, find best expected match (by normalized similarity)
+    for response_raw, r_norm in response_tokens:
+        if r_norm == "":
+            continue
+        best_match = None
+        best_sim = -1.0
+        best_dist = None
+        best_expected_token = None
+
+        # compare to expected tokens that still have remaining counts
+        for expected_token, count in list(expected_counter.items()):
+            if count <= 0:
+                continue
+            # compute distance and normalized similarity
+            dist = levenshtein(r_norm, expected_token)
+            max_len = max(len(r_norm), len(expected_token))
+            sim = 1.0 - (dist / max_len) if max_len > 0 else 1.0
+            # select best by sim, tie-breaker smaller dist
+            if sim > best_sim or (sim == best_sim and (best_dist is None or dist < best_dist)):
+                best_sim = sim
+                best_dist = dist
+                best_expected_token = expected_token
+
+        # Decide if best match is acceptable
+        accepted = False
+        if best_expected_token is not None:
+            if best_sim >= similarity_threshold or (best_dist is not None and best_dist <= max_edit_distance):
+                accepted = True
+
+        if accepted:
+            # record match and decrement expected counter
+            matches.append((response_raw, r_norm, best_expected_token, best_dist, round(best_sim, 3)))
+            expected_counter[best_expected_token] -= 1
+            if expected_counter[best_expected_token] <= 0:
+                del expected_counter[best_expected_token]
+        else:
+            extras.append(response_raw)
+
+    # Missed expected tokens (expand counts into list)
+    missed = []
+    for token, count in expected_counter.items():
+        missed.extend([token] * count)
+
+    result = {
+        "num_expected": len(expected_norm),
+        "num_correct": len(matches),
+        "matches": matches,    # list of tuples as above
+        "missed": missed,
+        "extra": extras
+    }
+    return result
+
+
+def get_recall_response():
+    """
+    Collect typed recall for RECALL_TIME seconds.
+    Enter/Submit are disabled until time has elapsed.
+    After time elapses, show intermediate screen ("Time's up... press Enter"), then return typed string.
+    """
+    input_text = ""
+    start_time = time.time()
+    submit_rect = pygame.Rect(WIDTH // 2 - 60, HEIGHT - 80, 120, 50)
+    done = False
+
+    while not done:
+        elapsed = time.time() - start_time
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+            elif event.type == pygame.KEYDOWN:
+                # Enter only accepted AFTER RECALL_TIME elapsed
+                if event.key == pygame.K_RETURN:
+                    if elapsed >= RECALL_TIME:
+                        done = True
+                    else:
+                        # ignore Enter during recall period (do not submit early)
+                        pass
+                elif event.key == pygame.K_BACKSPACE:
+                    if len(input_text) > 0:
+                        input_text = input_text[:-1]
+                else:
+                    # record printable characters during the recall interval
+                    if len(event.unicode) == 1 and event.unicode.isprintable():
+                        input_text += event.unicode
+            elif event.type == pygame.MOUSEBUTTONDOWN:
+                if elapsed >= RECALL_TIME and submit_rect.collidepoint(event.pos):
+                    done = True
+                # ignore clicks on submit before time is up
+
+        # Draw recall entry UI
+        screen.fill(WHITE)
+        prompt = "Now, please write down all the words you remember in any order.\nYou have 60 seconds."
+        lines = prompt.split('\n')
+        y = HEIGHT // 10
+        for line in lines:
+            rendered = FONT.render(line, True, BLACK)
+            rect = rendered.get_rect(center=(WIDTH // 2, y))
+            screen.blit(rendered, rect)
+            y += FONT.get_height() + 5
+
+        # Draw input box
+        input_box_rect = pygame.Rect(20, HEIGHT // 3, WIDTH - 40, HEIGHT // 3)
+        pygame.draw.rect(screen, BLACK, input_box_rect, 2)
+
+        # Draw typed text with wrapping
+        wrapped_text = wrap_text(input_text, FONT, input_box_rect.width - 10)
+        text_y = input_box_rect.top + 5
+        for line in wrapped_text:
+            rendered = FONT.render(line, True, BLACK)
+            screen.blit(rendered, (input_box_rect.left + 5, text_y))
+            text_y += FONT.get_height() + 2
+
+        # Draw submit button (but won't work until time up)
+        submit_color = (0, 120, 215) if elapsed >= RECALL_TIME else (180, 180, 180)
+        pygame.draw.rect(screen, submit_color, submit_rect)
+        submit_text = FONT.render("Submit", True, WHITE)
+        submit_text_rect = submit_text.get_rect(center=submit_rect.center)
+        screen.blit(submit_text, submit_text_rect)
+
+        # Draw timer
+        time_left = max(0, int(RECALL_TIME - elapsed))
+        timer_text = f"Time left: {time_left} seconds"
+        timer_render = SMALL_FONT.render(timer_text, True, BLACK)
+        screen.blit(timer_render, (WIDTH - 320, HEIGHT - 40))
+
+        # If time is up, show intermediate message at top
+        if elapsed >= RECALL_TIME:
+            ready_msg = "Time is up. Press Enter or click Submit to proceed to experimenter review."
+            rrender = SMALL_FONT.render(ready_msg, True, BLACK)
+            rrect = rrender.get_rect(center=(WIDTH // 2, HEIGHT // 10 - 30))
+            screen.blit(rrender, rrect)
+
+        pygame.display.flip()
+        CLOCK.tick(30)
+
+    # After done (Enter pressed or Submit clicked post-time), show an intermediate confirmation screen
+    intermediate_msg = "Recall time finished. Press Enter to show the experimenter-only review."
+    draw_text_center(intermediate_msg, FONT)
+    # Wait for Enter
+    while True:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_RETURN:
+                    return input_text.strip()
+        CLOCK.tick(30)
+
+
+def show_recall_results(recall_text, expected_list):
+    """
+    Experimenter-only view:
+      - Show participant's typed response
+      - Show scoring summary computed by score_response (with duplicates & fuzzy matching)
+      - Press Enter to hide response, then Enter again to continue
+    """
+    sc = score_response(expected_list, recall_text)
+
+    step = 0
+    while True:
+        screen.fill(WHITE)
+        if step == 0:
+            title = "Participant's recall response (experimenter only):"
+            rendered_title = FONT.render(title, True, BLACK)
+            screen.blit(rendered_title, (20, 20))
+
+            # show the typed response (wrapped)
+            lines = wrap_text(recall_text, FONT, WIDTH - 40)
+            y = 20 + FONT.get_height() + 10
+            for line in lines:
+                rendered_line = FONT.render(line, True, BLACK)
+                screen.blit(rendered_line, (20, y))
+                y += FONT.get_height() + 5
+
+            prompt = "Press Enter to hide response and show scoring summary."
+            rendered_prompt = SMALL_FONT.render(prompt, True, BLACK)
+            screen.blit(rendered_prompt, (20, HEIGHT - 60))
+
+        elif step == 1:
+            # show scoring summary with matched pairs & distances
+            title = "Scoring summary (experimenter only):"
+            rendered_title = FONT.render(title, True, BLACK)
+            screen.blit(rendered_title, (20, 20))
+
+            y = 20 + FONT.get_height() + 10
+
+            # Basic counts
+            counts = [
+                f"Expected words: {sc['num_expected']}",
+                f"Correct (matched): {sc['num_correct']}",
+                f"Extra tokens (not matched): {len(sc['extra'])}"
+            ]
+            for s in counts:
+                rs = FONT.render(s, True, BLACK)
+                screen.blit(rs, (20, y))
+                y += FONT.get_height() + 6
+
+            y += 6
+            # Matched pairs
+            if sc['matches']:
+                header = FONT.render("Matched (response -> expected) [edit_dist, sim]:", True, BLACK)
+                screen.blit(header, (20, y))
+                y += FONT.get_height() + 4
+                for resp_raw, resp_norm, matched, dist, sim in sc['matches']:
+                    line = f"{resp_raw} -> {matched}  [{dist}, {sim}]"
+                    rline = SMALL_FONT.render(line, True, BLACK)
+                    screen.blit(rline, (20, y))
+                    y += SMALL_FONT.get_height() + 3
+                    if y > HEIGHT - 120:
+                        break  # avoid overflowing; experimenter can check the file for full details
+                y += 6
+
+            # Missed words
+            missed_line = f"Missed ({len(sc['missed'])}): {', '.join(sc['missed']) if sc['missed'] else '(none)'}"
+            rmiss = FONT.render(missed_line, True, BLACK)
+            screen.blit(rmiss, (20, y))
+            y += FONT.get_height() + 6
+
+            # Extras
+            extra_line = f"Extra tokens ({len(sc['extra'])}): {', '.join(sc['extra']) if sc['extra'] else '(none)'}"
+            rextra = FONT.render(extra_line, True, BLACK)
+            screen.blit(rextra, (20, y))
+            y += FONT.get_height() + 6
+
+            prompt = "Press Enter to continue to next trial."
+            rendered_prompt = SMALL_FONT.render(prompt, True, BLACK)
+            screen.blit(rendered_prompt, (20, HEIGHT - 60))
+
+        pygame.display.flip()
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_RETURN:
+                    step += 1
+                    if step > 1:
+                        return
+
+
 def break_time():
     break_text = "Take a short break. Press any key to continue when ready."
     draw_text_center(break_text, FONT)
     wait_for_key()
+
 
 def run_trial(task_name, word_list):
     if task_name == "Baseline":
@@ -199,9 +491,7 @@ def run_trial(task_name, word_list):
     elif task_name == "Working Memory":
         show_instruction("This time, after the list is presented, you will do a short task before recalling the words.", INSTRUCTION_TIME)
         present_words(word_list, WORD_TIME_FAST)
-        # The original instructions mention a working memory task (counting backward by 3s for 15s),
-        # but your script doesn't specify how to implement it interactively.
-        # For simplicity, we just wait 15 seconds here.
+        # common working-memory distractor: count backward by 3s for 15 seconds
         show_instruction("Please count backward aloud from 100 by 3s for 15 seconds.", 15)
         recall = get_recall_response()
         return recall
@@ -214,7 +504,9 @@ def run_trial(task_name, word_list):
         recall = get_recall_response()
         return recall
 
+
 def main():
+    participant_name = get_user_name()
     show_intro()
 
     # Prepare trials: 5 repeats, each starting with Baseline, then randomized other tasks
@@ -232,26 +524,29 @@ def main():
     results = []
 
     for i, task in enumerate(all_trials):
-        break_time()
-        trial_text = f"Trial {i+1} of {len(all_trials)}\nTask: {task}"
+        # No break before the very first trial; breaks only before subsequent trials
+        if i > 0:
+            break_time()
+
+        trial_text = f"Trial {i + 1} of {len(all_trials)}\nTask: {task}\nParticipant: {participant_name}"
         draw_text_center(trial_text, FONT)
-        wait_for_key()
+        wait_for_key()  # experimenter presses a key to start the trial
 
         # Select word list
         word_list = word_lists[word_list_index % len(word_lists)]
         word_list_index += 1
 
         recall_response = run_trial(task, word_list)
+        # Show recall results to experimenter (not participant), including scoring
+        show_recall_results(recall_response, word_list)
+
         results.append({
-            "trial": i+1,
+            "trial": i + 1,
             "task": task,
             "word_list": word_list,
-            "recall": recall_response
+            "recall": recall_response,
+            "score": score_response(word_list, recall_response)
         })
-
-        # After each trial, remind human to confirm results during break
-        draw_text_center("Please confirm the results during the break.\nPress any key to continue.", FONT)
-        wait_for_key()
 
     # End of experiment
     draw_text_center("Experiment complete.\nThank you for participating!", FONT)
@@ -259,13 +554,22 @@ def main():
 
     # Save results to a file
     with open("free_recall_results.txt", "w") as f:
+        f.write(f"Participant: {participant_name}\n\n")
         for r in results:
             f.write(f"Trial {r['trial']} - Task: {r['task']}\n")
             f.write(f"Word List: {', '.join(r['word_list'])}\n")
-            f.write(f"Recall Response: {r['recall']}\n\n")
+            f.write(f"Recall Response: {r['recall']}\n")
+            sc = r['score']
+            f.write(f"Scoring: {sc['num_correct']} correct of {sc['num_expected']}\n")
+            f.write("Matches (response -> expected) [dist, sim]:\n")
+            for resp_raw, resp_norm, matched, dist, sim in sc['matches']:
+                f.write(f"  {resp_raw} -> {matched} [{dist}, {sim}]\n")
+            f.write(f"Missed ({len(sc['missed'])}): {', '.join(sc['missed'])}\n")
+            f.write(f"Extra ({len(sc['extra'])}): {', '.join(sc['extra'])}\n\n")
 
     pygame.quit()
     sys.exit()
+
 
 if __name__ == "__main__":
     main()
