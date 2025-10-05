@@ -25,7 +25,13 @@ word_lists = [
     ["dog", "cat", "bird", "fish", "horse", "cow", "sheep", "lion", "tiger", "bear", "wolf", "fox", "rabbit", "deer", "monkey"],
     ["red", "blue", "green", "yellow", "purple", "orange", "black", "white", "pink", "brown", "gray", "gold", "silver", "bronze", "cyan"],
     ["run", "jump", "swim", "fly", "dance", "sing", "write", "read", "cook", "drive", "walk", "climb", "throw", "catch", "laugh"],
-    ["happy", "sad", "angry", "calm", "bright", "dark", "loud", "quiet", "fast", "slow", "hot", "cold", "soft", "hard", "sweet"]
+    ["happy", "sad", "angry", "calm", "bright", "dark", "loud", "quiet", "fast", "slow", "hot", "cold", "soft", "hard", "sweet"],
+    # Additional lists
+    ["ocean", "forest", "desert", "valley", "island", "canyon", "glacier", "volcano", "waterfall", "meadow", "tundra", "savanna", "reef", "marsh", "plateau"],
+    ["piano", "guitar", "violin", "drum", "flute", "trumpet", "saxophone", "cello", "harp", "clarinet", "banjo", "ukulele", "accordion", "trombone", "xylophone"],
+    ["doctor", "teacher", "engineer", "artist", "chef", "nurse", "lawyer", "pilot", "scientist", "musician", "writer", "actor", "athlete", "designer", "manager"],
+    ["spring", "summer", "autumn", "winter", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november"],
+    ["pizza", "hamburger", "sandwich", "spaghetti", "sushi", "taco", "burrito", "salad", "soup", "steak", "chicken", "fish", "rice", "bread", "potato"]
 ]
 
 # Tasks
