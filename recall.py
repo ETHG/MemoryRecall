@@ -679,11 +679,9 @@ def save_results_csv(results, participant_name):
 
 def main():
     participant_name = get_user_name()
-    # settings: choose exact_match_only (True) or fuzzy (False)
     exact_match_only = settings_screen(default_fuzzy=True)
     show_intro()
 
-    # Prepare trials: 5 repeats, each starting with Baseline, then randomized other tasks
     all_trials = []
     for _ in range(REPEATS):
         other_tasks = TASKS.copy()
@@ -692,32 +690,28 @@ def main():
         trial_order = ["Baseline"] + other_tasks
         all_trials.extend(trial_order)
 
-    # Prepare a random non-repeating assignment of word lists to trials
     if len(all_trials) > len(word_lists):
         raise RuntimeError(f"Not enough unique word lists ({len(word_lists)}) for {len(all_trials)} trials.")
     shuffled_indices = list(range(len(word_lists)))
     random.shuffle(shuffled_indices)
-    # We'll pop one index per trial to ensure no repeats
+
     results = []
+    word_list_index = 0  # <--- Initialize here
 
     for i, task in enumerate(all_trials):
-        # No break before the very first trial; breaks only before subsequent trials
         if i > 0:
             break_time()
 
         trial_text = f"Trial {i + 1} of {len(all_trials)}\nTask: {task}\nParticipant: {participant_name}"
         draw_text_center(trial_text, FONT, show_continue=True)
-        wait_for_key()  # experimenter presses a key to start the trial
+        wait_for_key()
         trial_start_ts = time.time()
 
-        # Select word list
         word_list = word_lists[word_list_index % len(word_lists)]
         word_list_index += 1
 
-        # Run the trial and capture timestamps returned
         recall_text, list_start_ts, list_end_ts, recall_start_ts, recall_end_ts = run_trial(task, word_list, exact_match_only)
 
-        # Show recall results to experimenter (not participant), including scoring
         reviewer_shown_ts = time.time()
         sc = show_recall_results(recall_text, word_list, exact_match_only=exact_match_only)
         reviewer_done_ts = time.time()
@@ -737,11 +731,9 @@ def main():
             "reviewer_done": reviewer_done_ts
         })
 
-    # End of experiment
     draw_text_center("Experiment complete.\nThank you for participating!", FONT)
     pygame.time.wait(4000)
 
-    # Save results to files
     save_results_txt(results, participant_name)
     save_results_csv(results, participant_name)
 
