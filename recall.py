@@ -3,6 +3,7 @@ import random
 import time
 import sys
 import re
+import csv
 from collections import Counter
 
 pygame.init()
@@ -47,8 +48,8 @@ MAX_EDIT_DISTANCE = 2        # OR absolute Levenshtein distance <= this will mat
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
 
-
-def draw_text_center(text, font, y_offset=0):
+# Helper: draw centered text; optionally show "(Press any key to continue)" at bottom
+def draw_text_center(text, font, y_offset=0, show_continue=False):
     screen.fill(WHITE)
     lines = text.split('\n')
     total_height = len(lines) * font.get_height()
@@ -57,8 +58,14 @@ def draw_text_center(text, font, y_offset=0):
         rendered = font.render(line, True, BLACK)
         rect = rendered.get_rect(center=(WIDTH // 2, start_y + i * font.get_height()))
         screen.blit(rendered, rect)
-    pygame.display.flip()
 
+    if show_continue:
+        cont_text = "(Press any key to continue)"
+        cont_render = SMALL_FONT.render(cont_text, True, BLACK)
+        cont_rect = cont_render.get_rect(center=(WIDTH // 2, HEIGHT - 40))
+        screen.blit(cont_render, cont_rect)
+
+    pygame.display.flip()
 
 def wait_for_key():
     while True:
@@ -68,7 +75,6 @@ def wait_for_key():
                 sys.exit()
             if event.type == pygame.KEYDOWN:
                 return
-
 
 def get_user_name():
     input_text = ""
@@ -82,6 +88,9 @@ def get_user_name():
         # Draw input text
         rendered_input = FONT.render(input_text, True, BLACK)
         screen.blit(rendered_input, (20, HEIGHT // 3 + 50))
+
+        cont_render = SMALL_FONT.render("(Press Enter to continue)", True, BLACK)
+        screen.blit(cont_render, (20, HEIGHT // 3 + 100))
 
         pygame.display.flip()
 
@@ -99,13 +108,53 @@ def get_user_name():
                         input_text += event.unicode
         CLOCK.tick(30)
 
+def settings_screen(default_fuzzy=True):
+    """
+    Let experimenter choose fuzzy matching (default True) or exact-match-only (False).
+    Returns boolean exact_match_only.
+    """
+    fuzzy = default_fuzzy
+    prompt_lines = [
+        "Settings - scoring method",
+        "",
+        "Fuzzy matching (Levenshtein tolerance) allows near-miss matches.",
+        "Exact-match only requires normalized tokens to match exactly.",
+        "",
+        f"Current mode: {'Fuzzy matching' if fuzzy else 'Exact-match only'}",
+        "",
+        "Press F to toggle fuzzy/exact.",
+        "Press Enter to accept and continue."
+    ]
+    while True:
+        screen.fill(WHITE)
+        y = HEIGHT // 4
+        for line in prompt_lines:
+            rendered = FONT.render(line, True, BLACK)
+            screen.blit(rendered, (40, y))
+            y += FONT.get_height() + 6
+        cont_render = SMALL_FONT.render("(Press Enter to continue)", True, BLACK)
+        screen.blit(cont_render, (40, HEIGHT - 40))
+
+        pygame.display.flip()
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_f:
+                    fuzzy = not fuzzy
+                    prompt_lines[6] = f"Current mode: {'Fuzzy matching' if fuzzy else 'Exact-match only'}"
+                elif event.key == pygame.K_RETURN:
+                    return not fuzzy  # return exact_match_only
+        CLOCK.tick(30)
 
 def show_intro():
     intro_text = ("Thank you for participating.\n\n"
                   "In this experiment, you will hear a list of words presented one by one.\n"
                   "Your task is to remember as many words as possible.\n"
                   "After the list ends, you will be asked to write down all the words you can recall, in any order.")
-    draw_text_center(intro_text, FONT)
+    draw_text_center(intro_text, FONT, show_continue=True)
     start_time = time.time()
     while time.time() - start_time < INTRO_TIME:
         for event in pygame.event.get():
@@ -116,9 +165,8 @@ def show_intro():
                 return
         CLOCK.tick(30)
 
-
 def show_instruction(text, duration):
-    draw_text_center(text, FONT)
+    draw_text_center(text, FONT, show_continue=True)
     start_time = time.time()
     while time.time() - start_time < duration:
         for event in pygame.event.get():
@@ -128,7 +176,6 @@ def show_instruction(text, duration):
             if event.type == pygame.KEYDOWN:
                 return
         CLOCK.tick(30)
-
 
 def present_words(words, word_time):
     screen.fill(WHITE)
@@ -147,18 +194,39 @@ def present_words(words, word_time):
                     sys.exit()
             CLOCK.tick(30)
 
-
 def pause_blank(duration):
-    screen.fill(WHITE)
-    pygame.display.flip()
+    """
+    Show a blank white pause screen with a countdown timer.
+    Do not allow skipping by key presses (only quit allowed).
+    """
     start = time.time()
-    while time.time() - start < duration:
+    while True:
+        elapsed = time.time() - start
+        remaining = max(0, int(duration - elapsed))
+
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 pygame.quit()
                 sys.exit()
+            # ignore keypresses during pause
+
+        screen.fill(WHITE)
+        # Optionally show small message and the countdown
+        msg = "Pause - please wait"
+        r = FONT.render(msg, True, BLACK)
+        rect = r.get_rect(center=(WIDTH // 2, HEIGHT // 2 - 30))
+        screen.blit(r, rect)
+
+        timer_text = f"Continuing in {remaining} second(s)..."
+        tr = FONT.render(timer_text, True, BLACK)
+        tr_rect = tr.get_rect(center=(WIDTH // 2, HEIGHT // 2 + 30))
+        screen.blit(tr, tr_rect)
+
+        pygame.display.flip()
         CLOCK.tick(30)
 
+        if elapsed >= duration:
+            return
 
 def wrap_text(text, font, max_width):
     words = text.split(' ')
@@ -174,20 +242,17 @@ def wrap_text(text, font, max_width):
     lines.append(current_line)
     return lines
 
-
 # Normalizes a token: lowercase, remove punctuation (keeps letters and digits)
 def normalize_token(tok):
     tok = tok.lower()
     tok = re.sub(r'[^\w]', '', tok)
     return tok
 
-
 # Split response into tokens by commas and whitespace, normalize, drop empties
 def tokenize_response(resp_text):
     tokens = re.split(r'[,\s]+', resp_text)
     tokens = [normalize_token(t) for t in tokens if t.strip() != ""]
     return tokens
-
 
 # Levenshtein distance
 def levenshtein(a, b):
@@ -198,7 +263,6 @@ def levenshtein(a, b):
         return lb
     if lb == 0:
         return la
-    # initialize matrix
     prev_row = list(range(lb + 1))
     for i, ca in enumerate(a, start=1):
         cur_row = [i] + [0] * lb
@@ -210,60 +274,67 @@ def levenshtein(a, b):
         prev_row = cur_row
     return prev_row[lb]
 
-
-# Score response against expected word list with duplicates & fuzzy matching
-def score_response(expected_list, response_text,
+def score_response(expected_list, response_text, exact_match_only=False,
                    similarity_threshold=SIMILARITY_THRESHOLD,
                    max_edit_distance=MAX_EDIT_DISTANCE):
-    # Normalize expected and build counter to allow duplicates counting
+    """
+    If exact_match_only True: only accept exact normalized token matches (consuming duplicates).
+    If False: allow fuzzy matching using Levenshtein similarity or absolute edit distance.
+    Returns detailed result dict.
+    """
     expected_norm = [normalize_token(w) for w in expected_list if w.strip() != ""]
     expected_counter = Counter(expected_norm)  # token -> remaining count
 
     response_tokens_raw = re.split(r'[,\s]+', response_text)
-    # Keep both raw and normalized for reporting
     response_tokens = [(rt.strip(), normalize_token(rt)) for rt in response_tokens_raw if rt.strip() != ""]
 
     matches = []     # (response_raw, response_norm, matched_expected, edit_distance, similarity)
     extras = []      # response_raw tokens that didn't match
-    # For each response token, find best expected match (by normalized similarity)
+
     for response_raw, r_norm in response_tokens:
         if r_norm == "":
             continue
-        best_match = None
-        best_sim = -1.0
-        best_dist = None
-        best_expected_token = None
 
-        # compare to expected tokens that still have remaining counts
-        for expected_token, count in list(expected_counter.items()):
-            if count <= 0:
-                continue
-            # compute distance and normalized similarity
-            dist = levenshtein(r_norm, expected_token)
-            max_len = max(len(r_norm), len(expected_token))
-            sim = 1.0 - (dist / max_len) if max_len > 0 else 1.0
-            # select best by sim, tie-breaker smaller dist
-            if sim > best_sim or (sim == best_sim and (best_dist is None or dist < best_dist)):
-                best_sim = sim
-                best_dist = dist
-                best_expected_token = expected_token
-
-        # Decide if best match is acceptable
-        accepted = False
-        if best_expected_token is not None:
-            if best_sim >= similarity_threshold or (best_dist is not None and best_dist <= max_edit_distance):
-                accepted = True
-
-        if accepted:
-            # record match and decrement expected counter
-            matches.append((response_raw, r_norm, best_expected_token, best_dist, round(best_sim, 3)))
-            expected_counter[best_expected_token] -= 1
-            if expected_counter[best_expected_token] <= 0:
-                del expected_counter[best_expected_token]
+        if exact_match_only:
+            # only accept if exact normalized token matches an expected token with remaining count
+            if expected_counter.get(r_norm, 0) > 0:
+                matches.append((response_raw, r_norm, r_norm, 0, 1.0))
+                expected_counter[r_norm] -= 1
+                if expected_counter[r_norm] <= 0:
+                    del expected_counter[r_norm]
+            else:
+                extras.append(response_raw)
         else:
-            extras.append(response_raw)
+            # fuzzy matching: find best remaining expected token by similarity
+            best_match = None
+            best_sim = -1.0
+            best_dist = None
+            best_expected_token = None
 
-    # Missed expected tokens (expand counts into list)
+            for expected_token, count in list(expected_counter.items()):
+                if count <= 0:
+                    continue
+                dist = levenshtein(r_norm, expected_token)
+                max_len = max(len(r_norm), len(expected_token))
+                sim = 1.0 - (dist / max_len) if max_len > 0 else 1.0
+                if sim > best_sim or (sim == best_sim and (best_dist is None or dist < best_dist)):
+                    best_sim = sim
+                    best_dist = dist
+                    best_expected_token = expected_token
+
+            accepted = False
+            if best_expected_token is not None:
+                if best_sim >= similarity_threshold or (best_dist is not None and best_dist <= max_edit_distance):
+                    accepted = True
+
+            if accepted:
+                matches.append((response_raw, r_norm, best_expected_token, best_dist, round(best_sim, 3)))
+                expected_counter[best_expected_token] -= 1
+                if expected_counter[best_expected_token] <= 0:
+                    del expected_counter[best_expected_token]
+            else:
+                extras.append(response_raw)
+
     missed = []
     for token, count in expected_counter.items():
         missed.extend([token] * count)
@@ -271,18 +342,17 @@ def score_response(expected_list, response_text,
     result = {
         "num_expected": len(expected_norm),
         "num_correct": len(matches),
-        "matches": matches,    # list of tuples as above
+        "matches": matches,
         "missed": missed,
         "extra": extras
     }
     return result
 
-
 def get_recall_response():
     """
     Collect typed recall for RECALL_TIME seconds.
-    Enter/Submit are disabled until time has elapsed.
-    After time elapses, show intermediate screen ("Time's up... press Enter"), then return typed string.
+    Enter/Submit disabled until time up. After time elapses, show intermediate screen (Enter),
+    then return typed string.
     """
     input_text = ""
     start_time = time.time()
@@ -302,7 +372,7 @@ def get_recall_response():
                     if elapsed >= RECALL_TIME:
                         done = True
                     else:
-                        # ignore Enter during recall period (do not submit early)
+                        # ignore Enter during recall period
                         pass
                 elif event.key == pygame.K_BACKSPACE:
                     if len(input_text) > 0:
@@ -339,7 +409,7 @@ def get_recall_response():
             screen.blit(rendered, (input_box_rect.left + 5, text_y))
             text_y += FONT.get_height() + 2
 
-        # Draw submit button (but won't work until time up)
+        # Draw submit button (but visually disabled until time up)
         submit_color = (0, 120, 215) if elapsed >= RECALL_TIME else (180, 180, 180)
         pygame.draw.rect(screen, submit_color, submit_rect)
         submit_text = FONT.render("Submit", True, WHITE)
@@ -362,10 +432,9 @@ def get_recall_response():
         pygame.display.flip()
         CLOCK.tick(30)
 
-    # After done (Enter pressed or Submit clicked post-time), show an intermediate confirmation screen
+    # Intermediate screen: Enter to show experimenter review
     intermediate_msg = "Recall time finished. Press Enter to show the experimenter-only review."
     draw_text_center(intermediate_msg, FONT)
-    # Wait for Enter
     while True:
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
@@ -376,15 +445,15 @@ def get_recall_response():
                     return input_text.strip()
         CLOCK.tick(30)
 
-
-def show_recall_results(recall_text, expected_list):
+def show_recall_results(recall_text, expected_list, exact_match_only=False):
     """
     Experimenter-only view:
       - Show participant's typed response
       - Show scoring summary computed by score_response (with duplicates & fuzzy matching)
       - Press Enter to hide response, then Enter again to continue
     """
-    sc = score_response(expected_list, recall_text)
+    sc = score_response(expected_list, recall_text, exact_match_only=exact_match_only,
+                        similarity_threshold=SIMILARITY_THRESHOLD, max_edit_distance=MAX_EDIT_DISTANCE)
 
     step = 0
     while True:
@@ -437,7 +506,7 @@ def show_recall_results(recall_text, expected_list):
                     screen.blit(rline, (20, y))
                     y += SMALL_FONT.get_height() + 3
                     if y > HEIGHT - 120:
-                        break  # avoid overflowing; experimenter can check the file for full details
+                        break  # avoid overflowing; full details are saved to CSV/TXT
                 y += 6
 
             # Missed words
@@ -466,16 +535,14 @@ def show_recall_results(recall_text, expected_list):
                 if event.key == pygame.K_RETURN:
                     step += 1
                     if step > 1:
-                        return
-
+                        return sc  # return score details for logging
 
 def break_time():
     break_text = "Take a short break. Press any key to continue when ready."
-    draw_text_center(break_text, FONT)
+    draw_text_center(break_text, FONT, show_continue=True)
     wait_for_key()
 
-
-def run_trial(task_name, word_list):
+def run_trial(task_name, word_list, exact_match_only):
     if task_name == "Baseline":
         show_instruction("Listen carefully to the words.\nThey will be presented at a rate of one word every 1.5 seconds.", INSTRUCTION_TIME)
         present_words(word_list, WORD_TIME_BASELINE)
@@ -504,9 +571,54 @@ def run_trial(task_name, word_list):
         recall = get_recall_response()
         return recall
 
+def save_results_txt(results, participant_name):
+    with open("free_recall_results.txt", "w", encoding="utf-8") as f:
+        f.write(f"Participant: {participant_name}\n\n")
+        for r in results:
+            f.write(f"Trial {r['trial']} - Task: {r['task']}\n")
+            f.write(f"Word List: {', '.join(r['word_list'])}\n")
+            f.write(f"Recall Response: {r['recall']}\n")
+            sc = r.get("score")
+            if sc:
+                f.write(f"Scoring: {sc['num_correct']} correct of {sc['num_expected']}\n")
+                f.write("Matches (response -> expected) [dist, sim]:\n")
+                for resp_raw, resp_norm, matched, dist, sim in sc['matches']:
+                    f.write(f"  {resp_raw} -> {matched} [{dist}, {sim}]\n")
+                f.write(f"Missed ({len(sc['missed'])}): {', '.join(sc['missed'])}\n")
+                f.write(f"Extra ({len(sc['extra'])}): {', '.join(sc['extra'])}\n")
+            f.write("\n")
+
+def save_results_csv(results, participant_name):
+    # columns: participant,trial,task,word_list,recall_text,num_expected,num_correct,matches,missed,extra
+    with open("free_recall_results.csv", "w", newline='', encoding="utf-8") as csvfile:
+        writer = csv.DictWriter(csvfile, fieldnames=[
+            "participant", "trial", "task", "word_list", "recall_text",
+            "num_expected", "num_correct", "matches", "missed", "extra"
+        ])
+        writer.writeheader()
+        for r in results:
+            sc = r.get("score", {})
+            # format matches as semicolon-separated "resp->expected[dist,sim]"
+            matches_str = "; ".join([f"{resp}->{matched}[{dist},{sim}]" for resp, rnorm, matched, dist, sim in sc.get("matches", [])])
+            missed_str = "; ".join(sc.get("missed", []))
+            extra_str = "; ".join(sc.get("extra", []))
+            writer.writerow({
+                "participant": participant_name,
+                "trial": r['trial'],
+                "task": r['task'],
+                "word_list": "|".join(r['word_list']),
+                "recall_text": r['recall'],
+                "num_expected": sc.get("num_expected", 0),
+                "num_correct": sc.get("num_correct", 0),
+                "matches": matches_str,
+                "missed": missed_str,
+                "extra": extra_str
+            })
 
 def main():
     participant_name = get_user_name()
+    # settings: choose exact_match_only (True) or fuzzy (False)
+    exact_match_only = settings_screen(default_fuzzy=True)
     show_intro()
 
     # Prepare trials: 5 repeats, each starting with Baseline, then randomized other tasks
@@ -529,47 +641,35 @@ def main():
             break_time()
 
         trial_text = f"Trial {i + 1} of {len(all_trials)}\nTask: {task}\nParticipant: {participant_name}"
-        draw_text_center(trial_text, FONT)
+        draw_text_center(trial_text, FONT, show_continue=True)
         wait_for_key()  # experimenter presses a key to start the trial
 
         # Select word list
         word_list = word_lists[word_list_index % len(word_lists)]
         word_list_index += 1
 
-        recall_response = run_trial(task, word_list)
+        recall_response = run_trial(task, word_list, exact_match_only)
         # Show recall results to experimenter (not participant), including scoring
-        show_recall_results(recall_response, word_list)
+        sc = show_recall_results(recall_response, word_list, exact_match_only=exact_match_only)
 
         results.append({
             "trial": i + 1,
             "task": task,
             "word_list": word_list,
             "recall": recall_response,
-            "score": score_response(word_list, recall_response)
+            "score": sc
         })
 
     # End of experiment
     draw_text_center("Experiment complete.\nThank you for participating!", FONT)
-    pygame.time.wait(5000)
+    pygame.time.wait(4000)
 
-    # Save results to a file
-    with open("free_recall_results.txt", "w") as f:
-        f.write(f"Participant: {participant_name}\n\n")
-        for r in results:
-            f.write(f"Trial {r['trial']} - Task: {r['task']}\n")
-            f.write(f"Word List: {', '.join(r['word_list'])}\n")
-            f.write(f"Recall Response: {r['recall']}\n")
-            sc = r['score']
-            f.write(f"Scoring: {sc['num_correct']} correct of {sc['num_expected']}\n")
-            f.write("Matches (response -> expected) [dist, sim]:\n")
-            for resp_raw, resp_norm, matched, dist, sim in sc['matches']:
-                f.write(f"  {resp_raw} -> {matched} [{dist}, {sim}]\n")
-            f.write(f"Missed ({len(sc['missed'])}): {', '.join(sc['missed'])}\n")
-            f.write(f"Extra ({len(sc['extra'])}): {', '.join(sc['extra'])}\n\n")
+    # Save results to files
+    save_results_txt(results, participant_name)
+    save_results_csv(results, participant_name)
 
     pygame.quit()
     sys.exit()
-
 
 if __name__ == "__main__":
     main()
