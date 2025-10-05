@@ -40,6 +40,7 @@ WORD_TIME_BASELINE = 1.5
 WORD_TIME_FAST = 0.75
 PAUSE_AFTER_LIST = 10
 RECALL_TIME = 60
+SUBMIT_DISABLE_TIME = 35  # Submit disabled for first 35 seconds
 
 # Scoring tolerance settings (tweak as needed)
 SIMILARITY_THRESHOLD = 0.80  # normalized similarity >= this is considered a match
@@ -361,8 +362,9 @@ def score_response(expected_list, response_text, exact_match_only=False,
 def get_recall_response():
     """
     Collect typed recall for RECALL_TIME seconds.
-    Enter/Submit disabled until time up. After time elapses, show intermediate screen (Enter),
-    then return typed string plus recall start/end timestamps.
+    Submit disabled for first SUBMIT_DISABLE_TIME seconds.
+    Auto-submit at RECALL_TIME.
+    Returns: (recall_text, recall_start_ts, recall_end_ts)
     """
     input_text = ""
     recall_start = time.time()
@@ -372,19 +374,22 @@ def get_recall_response():
 
     while not done:
         elapsed = time.time() - start_time
+        submit_enabled = elapsed >= SUBMIT_DISABLE_TIME
+
+        # Auto-submit at RECALL_TIME
+        if elapsed >= RECALL_TIME:
+            done = True
 
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 pygame.quit()
                 sys.exit()
             elif event.type == pygame.KEYDOWN:
-                # Enter only accepted AFTER RECALL_TIME elapsed
+                # Enter only accepted AFTER SUBMIT_DISABLE_TIME
                 if event.key == pygame.K_RETURN:
-                    if elapsed >= RECALL_TIME:
+                    if submit_enabled:
                         done = True
-                    else:
-                        # ignore Enter during recall period
-                        pass
+                    # else ignore Enter
                 elif event.key == pygame.K_BACKSPACE:
                     if len(input_text) > 0:
                         input_text = input_text[:-1]
@@ -393,13 +398,13 @@ def get_recall_response():
                     if len(event.unicode) == 1 and event.unicode.isprintable():
                         input_text += event.unicode
             elif event.type == pygame.MOUSEBUTTONDOWN:
-                if elapsed >= RECALL_TIME and submit_rect.collidepoint(event.pos):
+                if submit_enabled and submit_rect.collidepoint(event.pos):
                     done = True
                 # ignore clicks on submit before time is up
 
         # Draw recall entry UI
         screen.fill(WHITE)
-        prompt = "Now, please write down all the words you remember in any order.\nYou have 60 seconds."
+        prompt = "Now, please write down all the words you remember in any order."
         lines = prompt.split('\n')
         y = HEIGHT // 10
         for line in lines:
@@ -420,8 +425,8 @@ def get_recall_response():
             screen.blit(rendered, (input_box_rect.left + 5, text_y))
             text_y += FONT.get_height() + 2
 
-        # Draw submit button (but visually disabled until time up)
-        submit_color = (0, 120, 215) if elapsed >= RECALL_TIME else (180, 180, 180)
+        # Draw submit button (visually disabled until time up)
+        submit_color = (0, 120, 215) if submit_enabled else (180, 180, 180)
         pygame.draw.rect(screen, submit_color, submit_rect)
         submit_text = FONT.render("Submit", True, WHITE)
         submit_text_rect = submit_text.get_rect(center=submit_rect.center)
@@ -433,12 +438,12 @@ def get_recall_response():
         timer_render = SMALL_FONT.render(timer_text, True, BLACK)
         screen.blit(timer_render, (WIDTH - 320, HEIGHT - 40))
 
-        # If time is up, show intermediate message at top
-        if elapsed >= RECALL_TIME:
-            ready_msg = "Time is up. Press Enter or click Submit to proceed to experimenter review."
-            rrender = SMALL_FONT.render(ready_msg, True, BLACK)
-            rrect = rrender.get_rect(center=(WIDTH // 2, HEIGHT // 10 - 30))
-            screen.blit(rrender, rrect)
+        # Draw submit enable countdown
+        if not submit_enabled:
+            submit_wait = max(0, int(SUBMIT_DISABLE_TIME - elapsed))
+            submit_wait_text = f"Submit enabled in {submit_wait} seconds"
+            sw_render = SMALL_FONT.render(submit_wait_text, True, BLACK)
+            screen.blit(sw_render, (WIDTH - 400, HEIGHT - 80))
 
         pygame.display.flip()
         CLOCK.tick(30)
