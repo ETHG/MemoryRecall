@@ -578,9 +578,54 @@ def show_recall_results(recall_text, expected_list, exact_match_only=False):
                         return sc  # return score details for logging
 
 def break_time():
-    break_text = "Take a short break. Press any key to continue when ready."
-    draw_text_center(break_text, FONT, show_continue=True)
-    wait_for_key()
+    break_text = "Please take a short break."
+    allow_continue = False
+    timer_color = BLACK
+
+    start = time.time()
+    while True:
+        elapsed = time.time() - start
+        remaining = max(0, int(120 - elapsed))  # countdown from 120 seconds
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+            elif event.type == pygame.KEYDOWN:
+                if allow_continue:
+                    return  # continue on any key after allowed
+
+        screen.fill(WHITE)
+
+        # Draw break message
+        rendered_break = FONT.render(break_text, True, BLACK)
+        rect_break = rendered_break.get_rect(center=(WIDTH // 2, HEIGHT // 3))
+        screen.blit(rendered_break, rect_break)
+
+        # Draw timer
+        timer_text = f"Time elapsed: {int(elapsed)} second(s)"
+        if elapsed >= 120:
+            timer_color = (255, 0, 0)  # red
+        timer_render = FONT.render(timer_text, True, timer_color)
+        rect_timer = timer_render.get_rect(center=(WIDTH // 2, HEIGHT // 2))
+        screen.blit(timer_render, rect_timer)
+
+        # Additional messages based on elapsed time
+        if elapsed >= 120:
+            msg = "It's time to continue! Please press any key when you are ready."
+            rendered_msg = SMALL_FONT.render(msg, True, (255, 0, 0))
+            rect_msg = rendered_msg.get_rect(center=(WIDTH // 2, HEIGHT // 2 + 50))
+            screen.blit(rendered_msg, rect_msg)
+            allow_continue = True
+        elif elapsed >= 40:
+            msg = "Press any key to continue."
+            rendered_msg = SMALL_FONT.render(msg, True, BLACK)
+            rect_msg = rendered_msg.get_rect(center=(WIDTH // 2, HEIGHT // 2 + 50))
+            screen.blit(rendered_msg, rect_msg)
+            allow_continue = True
+
+        pygame.display.flip()
+        CLOCK.tick(30)
 
 def run_trial(task_name, word_list, exact_match_only):
     """
@@ -600,7 +645,7 @@ def run_trial(task_name, word_list, exact_match_only):
 
     elif task_name == "Working Memory":
         show_instruction("This time, after the list is presented, you will do a short task before recalling the words.", INSTRUCTION_TIME)
-        list_start, list_end = present_words(word_list, WORD_TIME_FAST)
+        list_start, list_end = present_words(word_list, WORD_TIME_BASELINE)
         # common working-memory distractor: count backward by 3s for 15 seconds
         show_instruction("Please count backward aloud from 100 by 3s for 15 seconds.", 15)
         recall_text, recall_start, recall_end = get_recall_response()
