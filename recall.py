@@ -19,6 +19,15 @@ FONT = pygame.font.SysFont("arial", 28)
 SMALL_FONT = pygame.font.SysFont("arial", 22)
 CLOCK = pygame.time.Clock()
 
+# Current trial label shown in top-left during a trial (set before run_trial, cleared at break)
+current_trial_label = None
+
+def draw_trial_label():
+    """Draw the trial label at top-left. Call this on every screen update during a trial."""
+    if current_trial_label:
+        label_render = SMALL_FONT.render(current_trial_label, True, BLACK)
+        screen.blit(label_render, (10, 10))
+
 # Word lists (15 words each) - provided by user
 word_lists = [
     ['ember', 'topic', 'lime', 'dawn', 'fruit', 'limit', 'gate', 'crowd', 'grow', 'sheet', 'fetch', 'ties', 'cloud', 'hotel', 'track'],
@@ -85,6 +94,12 @@ def draw_text_center(text, font, y_offset=0, show_continue=False):
         cont_render = SMALL_FONT.render(cont_text, True, BLACK)
         cont_rect = cont_render.get_rect(center=(WIDTH // 2, HEIGHT - 40))
         screen.blit(cont_render, cont_rect)
+
+    # Draw trial label if set
+    try:
+        draw_trial_label()
+    except Exception:
+        pass
 
     pygame.display.flip()
 
@@ -156,6 +171,12 @@ def settings_screen(default_fuzzy=True):
         cont_render = SMALL_FONT.render("(Press Enter to continue)", True, BLACK)
         screen.blit(cont_render, (40, HEIGHT - 40))
 
+        # Draw trial label if set
+        try:
+            draw_trial_label()
+        except Exception:
+            pass
+
         pygame.display.flip()
 
         for event in pygame.event.get():
@@ -210,6 +231,11 @@ def present_words(words, word_time):
         rendered = FONT.render(word, True, BLACK)
         rect = rendered.get_rect(center=(WIDTH // 2, HEIGHT // 2))
         screen.blit(rendered, rect)
+        # draw trial label
+        try:
+            draw_trial_label()
+        except Exception:
+            pass
         pygame.display.flip()
         start = time.time()
         while time.time() - start < word_time:
@@ -247,6 +273,12 @@ def pause_blank(duration):
         tr = FONT.render(timer_text, True, BLACK)
         tr_rect = tr.get_rect(center=(WIDTH // 2, HEIGHT // 2 + 30))
         screen.blit(tr, tr_rect)
+
+        # draw trial label
+        try:
+            draw_trial_label()
+        except Exception:
+            pass
 
         pygame.display.flip()
         CLOCK.tick(30)
@@ -466,6 +498,12 @@ def get_recall_response():
             sw_render = SMALL_FONT.render(submit_wait_text, True, BLACK)
             screen.blit(sw_render, (WIDTH - 400, HEIGHT - 80))
 
+        # draw trial label
+        try:
+            draw_trial_label()
+        except Exception:
+            pass
+
         pygame.display.flip()
         CLOCK.tick(30)
 
@@ -578,9 +616,11 @@ def show_recall_results(recall_text, expected_list, exact_match_only=False):
                         return sc  # return score details for logging
 
 def break_time():
-    break_text = "Please take a short break."
+    break_text = "Please take a short break. (Take at least 40 seconds)"
     allow_continue = False
     timer_color = BLACK
+    global current_trial_label
+    current_trial_label = None
 
     start = time.time()
     while True:
@@ -747,9 +787,10 @@ def main():
         if i > 0:
             break_time()
 
-        trial_text = f"Trial {i + 1} of {len(all_trials)}\nTask: {task}\nParticipant: {participant_name}"
-        draw_text_center(trial_text, FONT, show_continue=True)
-        wait_for_key()
+        # Set the trial label (no participant name shown)
+        global current_trial_label
+        current_trial_label = f"Trial {i + 1} of {len(all_trials)} - {task}"
+
         trial_start_ts = time.time()
 
         word_list = word_lists[word_list_index % len(word_lists)]
@@ -776,6 +817,9 @@ def main():
             "reviewer_done": reviewer_done_ts
         })
 
+    # Clear label at end
+    current_trial_label = None
+
     draw_text_center("Experiment complete.\nThank you for participating!", FONT)
     pygame.time.wait(4000)
 
@@ -788,3 +832,11 @@ def main():
 if __name__ == "__main__":
     main()
 
+# Current trial label shown in top-left during a trial (set before run_trial, cleared at break)
+current_trial_label = None
+
+def draw_trial_label():
+    """Draw the trial label at top-left. Call this on every screen update during a trial."""
+    if current_trial_label:
+        label_render = SMALL_FONT.render(current_trial_label, True, BLACK)
+        screen.blit(label_render, (10, 10))
